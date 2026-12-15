@@ -88,22 +88,26 @@ cmake --build build
 ## Usage
 
 1. Connect the signals you want to measure to **GPIO 7–14**, and connect the grounds together.
-2. The host tool opens the Pico's serial port at `/dev/pico`. Create that link to the Pico's
-   port, for example:
-   ```sh
-   sudo ln -s /dev/ttyACM0 /dev/pico
-   ```
-3. Run the tool from `host/build` so captures are saved to `captures/`:
+2. Run the tool from `host/build` so captures are saved to `captures/`, and give it the Pico's
+   serial port. Without an argument it uses `/dev/pico`.
    ```sh
    cd host/build
-   ./logicanalyzer_host
+   ./logicanalyzer_host /dev/ttyACM0          # Linux
+   ./logicanalyzer_host /dev/cu.usbmodem101   # macOS (find it with: ls /dev/cu.usbmodem*)
    ```
-4. Follow the prompts: pick a protocol (`I2C`, `SPI` or `UART`), choose its pins and settings, add
+3. Follow the prompts: pick a protocol (`I2C`, `SPI` or `UART`), choose its pins and settings, add
    more decoders or type `DONE`, then enter the number of samples.
 
-To test the setup, the firmware sends a short I2C write on the Pico's default I2C pins
-(GPIO 4 = SDA, GPIO 5 = SCL) at the start of each capture. Wire those to two input channels and
-decode them as I2C.
+To capture without decoding, type `RAW` at the first prompt and enter a sample rate that divides
+200 MHz evenly, such as `200M`, `100M` or `10M`. The capture is only saved as a VCD file.
+
+## Example capture
+
+A 10 MHz square wave captured in `RAW` mode at 200 MHz, viewed in GTKWave. It rises at 550 ns,
+falls at 600 ns and rises again at 650 ns: 50 ns high and 50 ns low, so a 100 ns period, which is
+exactly 10 MHz (20 samples per period).
+
+![10 MHz signal captured at 200 MHz in GTKWave](docs/pwm_10mhz_capture.png)
 
 ## What I learned
 

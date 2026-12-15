@@ -19,14 +19,13 @@ add_executable(${PROJECT_NAME}
 
 pico_generate_pio_header(${PROJECT_NAME} ${CMAKE_CURRENT_LIST_DIR}/include/read_program.pio)
 
-# include/ holds FreeRTOSConfig.h, which the kernel library picks up from here
+# include/ holds protocols.h and the PIO program
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/include
 )
 
 target_link_libraries(${PROJECT_NAME}
     pico_stdlib
-    hardware_i2c
     hardware_adc
     hardware_dma
     hardware_irq

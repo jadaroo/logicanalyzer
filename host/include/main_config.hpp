@@ -7,6 +7,7 @@
 
 #define NUM_OF_CHANNELS 8
 #define FIRST_PIN 7
+#define DEFAULT_PORT "/dev/pico"
 #define LAST_PIN (FIRST_PIN + NUM_OF_CHANNELS - 1)
 
 uint8_t pins_needed(protocol_t protocol);
@@ -21,10 +22,10 @@ void create_decoders(std::vector<decoder_config_t> &decoders);
 void set_up_spi(spi_config_t &config);
 void set_up_uart(uart_config_t &config);
 void choose_freq(decoder_config_t &main_config);
+void choose_sample_rate(capture_config_t &capture);
 void choose_num_of_samples(capture_config_t &capture);
 
 void convert_to_vcd(std::vector<uint8_t> &data, const capture_config_t &capture);
 void send_config_to_pico(int pico, const capture_config_t &capture);
 
-void init(int &pico, std::vector<decoder_config_t> &decoders, capture_config_t &capture);
-
+void init(const char *port, int &pico, std::vector<decoder_config_t> &decoders, capture_config_t &capture);

@@ -1,5 +1,4 @@
 #include "hardware/pio.h"
-#include "hardware/i2c.h"
 #include "read_program.pio.h"
 #include <boards/pico.h>
 #include <boards/pico_w.h>
@@ -69,12 +68,6 @@ int main(void){
 
   stdio_init_all();
 
-  i2c_init(i2c_default, 400 * 1000);
-  gpio_set_function(PICO_DEFAULT_I2C_SCL_PIN, GPIO_FUNC_I2C);
-  gpio_set_function(PICO_DEFAULT_I2C_SDA_PIN, GPIO_FUNC_I2C);
-  gpio_pull_up(PICO_DEFAULT_I2C_SCL_PIN);
-  gpio_pull_up(PICO_DEFAULT_I2C_SDA_PIN);
-  
   PIO pio;
   uint sm;
   uint offset;
@@ -116,11 +109,6 @@ int main(void){
     num_words,
     true);
 
-    uint8_t data[10];
-    memset(data, 0xFF, sizeof(data));
-    
-    i2c_write_blocking(i2c_default, 0x7F, data, sizeof(data), false);
-    
     dma_channel_wait_for_finish_blocking(FIRST_CHANNEL);
 
     send_data();

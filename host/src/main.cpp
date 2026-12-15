@@ -13,11 +13,15 @@
 #include <unistd.h>
 #include <vector>
 
-int main(void){
+int main(int argc, char *argv[]){
+    const char *port = DEFAULT_PORT;
+    if(argc > 1){
+      port = argv[1];
+    }
     int pico;
     std::vector<decoder_config_t> decoders;
     capture_config_t capture;
-    init(pico, decoders, capture);
+    init(port, pico, decoders, capture);
 
     std::vector<uint8_t> data(capture.num_samples);
 

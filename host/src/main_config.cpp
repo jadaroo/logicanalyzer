@@ -2,6 +2,7 @@
 #include "decoder.hpp"
 #include "protocols.h"
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <fcntl.h>
 #include <ctime>
@@ -26,6 +27,7 @@
 #define UART_MIN_FREQ 305
 #define MAX_SAMPLES 200000
 #define SAMPLES_INPUT_SIZE 8
+#define PICO_SYS_CLOCK 200000000
 
 uint8_t pins_needed(protocol_t protocol){
   if(protocol == I2C){
@@ -53,7 +55,7 @@ bool choose_protocol(decoder_config_t &main_config, const pins_t &pins, bool all
     if(allow_done){
       printf("Enter the needed protocol(UART, I2C, SPI), or DONE to finish:\n");
     } else{
-      printf("Enter the needed protocol(UART, I2C, SPI):\n");
+      printf("Enter the needed protocol(UART, I2C, SPI), or RAW to capture without a decoder:\n");
     }
     if(!fgets(buffer, sizeof(buffer), stdin)){
       printf("No protocol was read.\n");
@@ -72,6 +74,9 @@ bool choose_protocol(decoder_config_t &main_config, const pins_t &pins, bool all
 
     buffer[end_of_input_idx] = '\0';
     if(allow_done && strcasecmp("DONE", buffer) == 0){
+      return false;
+    }
+    if(!allow_done && strcasecmp("RAW", buffer) == 0){
       return false;
     }
 
@@ -446,6 +451,64 @@ void choose_freq(decoder_config_t &main_config){
   }
 }
 
+void choose_sample_rate(capture_config_t &capture){
+  while(true){
+    printf("Enter the sample rate(1 k to 200 M, must divide 200 M evenly), without Hz:\n");
+    char buffer[FREQUENCY_INPUT_SIZE + 2];
+    if(!fgets(buffer, sizeof(buffer), stdin)){
+      printf("No number was read.\n");
+      exit(EXIT_FAILURE);
+    }
+
+    size_t end_of_input_idx = strcspn(buffer, "\n");
+    if(end_of_input_idx == sizeof(buffer) - 1){
+      printf("Invalid input, try again.\n");
+      while(getchar() != '\n');
+      continue;
+    }
+    buffer[end_of_input_idx] = '\0';
+
+    // Same input format as choose_freq: a number, optionally followed by k or M
+    char *end_ptr;
+    double rate_temp = strtod(buffer, &end_ptr);
+    if(end_ptr == buffer){
+      printf("No number was read.\n");
+      continue;
+    }
+    while(isspace((unsigned char)*end_ptr)) end_ptr++;
+
+    uint32_t multiplier;
+    if(*end_ptr == '\0') multiplier = 1;
+    else if(*end_ptr == 'k' || *end_ptr == 'K'){
+      multiplier = 1000;
+      end_ptr++;
+    }
+    else if(*end_ptr == 'M'){
+      multiplier = 1000000;
+      end_ptr++;
+    }
+    else{
+      printf("Wrong input, rate should be only without multiplier or in kilo or mega Hz, like this: 1k, 200M\n");
+      continue;
+    }
+
+    while(isspace((unsigned char)*end_ptr)) end_ptr++;
+    if(*end_ptr != '\0'){
+      printf("Wrong input, rate should be only without multiplier or in kilo or mega Hz, like this: 1k, 200M\n");
+      continue;
+    }
+
+    long rate = lround(rate_temp * multiplier);
+    if(!(rate >= MIN_FREQ && rate <= PICO_SYS_CLOCK) || PICO_SYS_CLOCK % rate != 0){
+      printf("The rate must be between 1 k and 200 M and divide 200 M evenly (e.g. 200M, 100M, 50M, 10M).\n");
+      continue;
+    }
+
+    capture.sample_rate = (uint32_t)rate;
+    break;
+  }
+}
+
 void choose_num_of_samples(capture_config_t &capture){
   while(true){
     printf("Enter the number of needed samples(1-200000):\n");
@@ -493,8 +556,11 @@ void convert_to_vcd(std::vector<uint8_t> &data, const capture_config_t &capture)
   time_t t = time(NULL);
   strftime(name, sizeof(name), "../../captures/capture_%Y%m%d_%H%M%S.vcd", localtime(&t));
 
-  FILE *vcd = fopen(name, "wb");
   std::ofstream out(name);
+  if(!out){
+    perror("ERROR creating VCD file");
+    return;
+  }
 
   out << "$timescale 1 ns $end\n" << "$scope module logic $end\n";
 
@@ -535,26 +601,25 @@ void convert_to_vcd(std::vector<uint8_t> &data, const capture_config_t &capture)
     prev_sample = sample;
   }
 
-  uint64_t closing_timestamp = static_cast<long long>(1000) * static_cast<long long>(1000000000) / capture.sample_rate;
+  uint64_t closing_timestamp = static_cast<uint64_t>(capture.num_samples) * 1000000000ULL / capture.sample_rate;
   out << '#' << closing_timestamp << '\n';
-  fclose(vcd);
 }
 
 void send_config_to_pico(int pico, const capture_config_t &capture){
   struct termios settings;
   if(tcgetattr(pico, &settings) == -1){
-    perror("ERROR open /dev/pico\n");
+    perror("ERROR setting up serial port");
     exit(EXIT_FAILURE);
   }
   cfmakeraw(&settings);
   settings.c_cc[VMIN] = 0;
   settings.c_cc[VTIME] = 10;
   if(tcsetattr(pico, TCSANOW, &settings) == -1){
-    perror("ERROR open /dev/pico\n");
+    perror("ERROR setting up serial port");
     exit(EXIT_FAILURE);
   }
   if(tcflush(pico, TCIFLUSH) == -1){
-    perror("ERROR open /dev/pico\n");
+    perror("ERROR setting up serial port");
     exit(EXIT_FAILURE);
   }
 
@@ -574,22 +639,36 @@ void send_config_to_pico(int pico, const capture_config_t &capture){
   }
 }
 
-void init(int &pico, std::vector<decoder_config_t> &decoders, capture_config_t &capture){
-  pico = open("/dev/pico", O_RDWR | O_NOCTTY);
+void init(const char *port, int &pico, std::vector<decoder_config_t> &decoders, capture_config_t &capture){
+  pico = open(port, O_RDWR | O_NOCTTY);
   if(pico == -1){
-    perror("ERROR open /dev/pico");
+    fprintf(stderr, "ERROR opening %s: %s\n", port, strerror(errno));
     exit(EXIT_FAILURE);
   }
 
   create_decoders(decoders);
-  choose_num_of_samples(capture);
 
   capture.sample_rate = 0;
+  if(decoders.empty()){
+    choose_sample_rate(capture);
+  }
+  choose_num_of_samples(capture);
+
   for(const decoder_config_t &decoder : decoders){
     uint32_t rate = decoder.frequency * decoder.default_factor;
     if(rate > capture.sample_rate){
       capture.sample_rate = rate;
     }
+  }
+
+  uint32_t clkdiv = PICO_SYS_CLOCK / capture.sample_rate;
+  if(clkdiv == 0){
+    clkdiv = 1;
+  }
+  uint32_t real_rate = PICO_SYS_CLOCK / clkdiv;
+  if(real_rate != capture.sample_rate){
+    printf("Requested sample rate %u Hz is not possible, using %u Hz instead.\n", capture.sample_rate, real_rate);
+    capture.sample_rate = real_rate;
   }
 
   send_config_to_pico(pico, capture);
