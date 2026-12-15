@@ -28,14 +28,14 @@ the bit level and how to do high-speed data capture on a microcontroller.
 
 ```mermaid
 flowchart LR
-    S[Signals under test] -->|GPIO 7-14| PIO
-    subgraph Pico W firmware - C, Pico SDK
-        PIO[PIO state machine<br/>samples 8 pins] --> DMA[DMA] --> RAM[Sample buffer]
+    S["Signals under test"] -->|"GPIO 7-14"| PIO
+    subgraph FW["Pico W firmware (C, Pico SDK)"]
+        PIO["PIO state machine<br/>samples 8 pins"] --> DMA["DMA"] --> RAM["Sample buffer"]
     end
-    RAM -->|USB serial| H
-    subgraph Host tool - C++17
-        H[Capture] --> VCD[VCD file<br/>for GTKWave]
-        H --> D[I2C / SPI / UART<br/>decoders] --> T[Decoded table<br/>in terminal]
+    RAM -->|"USB serial"| H
+    subgraph HOST["Host tool (C++17)"]
+        H["Capture"] --> VCD["VCD file<br/>for GTKWave"]
+        H --> D["I2C / SPI / UART<br/>decoders"] --> T["Decoded table<br/>in terminal"]
     end
 ```
 
