@@ -24,7 +24,7 @@
 #define SPI_MAX_FREQ 50000000
 #define I2C_MAX_FREQ 3400000
 #define UART_MAX_FREQ 12500000
-#define UART_MIN_FREQ 305
+#define UART_MIN_FREQ 306
 #define MAX_SAMPLES 200000
 #define SAMPLES_INPUT_SIZE 8
 #define PICO_SYS_CLOCK 200000000
@@ -381,7 +381,7 @@ void choose_freq(decoder_config_t &main_config){
     } else if(main_config.protocol == I2C){
       printf("Enter the signal frequency(1 k to 3.4 M), without Hz:\n");
     } else{
-      printf("Enter the baudrate(305 to 12.5 M), without baud:\n");
+      printf("Enter the baudrate(306 to 12.5 M), without baud:\n");
     }
 
     char buffer[FREQUENCY_INPUT_SIZE];
@@ -627,7 +627,7 @@ void send_config_to_pico(int pico, const capture_config_t &capture){
   printf("Sample rate: %u, num of samples: %u\n", capture.sample_rate, capture.num_samples);
 
   char final_buffer[100];
-  int len = snprintf(final_buffer, sizeof(final_buffer), "FREQ %u SAMPLES %u\n", capture.sample_rate, capture.num_samples);
+  int len = snprintf(final_buffer, sizeof(final_buffer), "FREQ %u SAMPLES %u\n", capture.requested_rate, capture.num_samples);
   if(len == -1){
     perror("Error in sending commands.\n");
     exit(EXIT_FAILURE);
@@ -638,6 +638,11 @@ void send_config_to_pico(int pico, const capture_config_t &capture){
     perror("Writing error\n");
     exit(EXIT_FAILURE);
   }
+}
+
+uint32_t pico_sample_rate(uint32_t requested_rate){
+  uint32_t clkdiv = PICO_SYS_CLOCK / requested_rate;
+  return PICO_SYS_CLOCK / clkdiv;
 }
 
 void init(const char *port, int &pico, std::vector<decoder_config_t> &decoders, capture_config_t &capture){
@@ -662,14 +667,10 @@ void init(const char *port, int &pico, std::vector<decoder_config_t> &decoders, 
     }
   }
 
-  uint32_t clkdiv = PICO_SYS_CLOCK / capture.sample_rate;
-  if(clkdiv == 0){
-    clkdiv = 1;
-  }
-  uint32_t real_rate = PICO_SYS_CLOCK / clkdiv;
-  if(real_rate != capture.sample_rate){
-    printf("Requested sample rate %u Hz is not possible, using %u Hz instead.\n", capture.sample_rate, real_rate);
-    capture.sample_rate = real_rate;
+  capture.requested_rate = capture.sample_rate;
+  capture.sample_rate = pico_sample_rate(capture.requested_rate);
+  if(capture.sample_rate != capture.requested_rate){
+    printf("Requested sample rate %u Hz is not possible, using %u Hz instead.\n", capture.requested_rate, capture.sample_rate);
   }
 
   send_config_to_pico(pico, capture);

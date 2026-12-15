@@ -64,6 +64,7 @@ struct spi_config_t {
 };
 
 struct capture_config_t {
+  uint32_t requested_rate;
   uint32_t sample_rate;
   uint32_t num_samples;
 };

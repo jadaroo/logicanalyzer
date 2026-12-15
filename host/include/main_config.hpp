@@ -28,4 +28,5 @@ void choose_num_of_samples(capture_config_t &capture);
 void convert_to_vcd(std::vector<uint8_t> &data, const capture_config_t &capture);
 void send_config_to_pico(int pico, const capture_config_t &capture);
 
+uint32_t pico_sample_rate(uint32_t requested_rate);
 void init(const char *port, int &pico, std::vector<decoder_config_t> &decoders, capture_config_t &capture);
