@@ -28,7 +28,7 @@ struct event_t {
 
 inline void print_events(std::vector<event_t> &events, uint64_t sample_rate){
   if(events.empty()) return;
-  
+
   std::vector<std::string> event_names;
   std::vector<std::string> values;
   std::vector<std::string> timestamps;
@@ -51,7 +51,7 @@ inline void print_events(std::vector<event_t> &events, uint64_t sample_rate){
       event_names.push_back(" |   PARITY |");
     } else{
       event_names.push_back(" |   STOP |");
-    } 
+    }
 
     std::string buffer_value(100, '\0');
     snprintf(buffer_value.data(), buffer_value.size(), " |  0x%02X  |", static_cast<unsigned>(event.value));
@@ -63,7 +63,7 @@ inline void print_events(std::vector<event_t> &events, uint64_t sample_rate){
 
   for (auto& name : event_names){
     std::cout << name;
-  } 
+  }
 
   std::cout << '\n';
 
@@ -82,4 +82,4 @@ inline void print_events(std::vector<event_t> &events, uint64_t sample_rate){
 
 inline long long calculate_timestamp(uint32_t i, const capture_config_t &capture){
   return static_cast<long long>(i) * static_cast<long long>(1000000000) / capture.sample_rate;
-} 
+}

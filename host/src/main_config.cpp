@@ -28,6 +28,8 @@
 #define MAX_SAMPLES 200000
 #define SAMPLES_INPUT_SIZE 8
 #define PICO_SYS_CLOCK 200000000
+#define PIO_MAX_CLKDIV 65535
+#define RAW_MIN_RATE 4000
 
 uint8_t pins_needed(protocol_t protocol){
   if(protocol == I2C){
@@ -37,7 +39,7 @@ uint8_t pins_needed(protocol_t protocol){
   } else{
     return 1;
   }
-  
+
   return 0;
 }
 
@@ -120,7 +122,7 @@ uint8_t read_pin(const char *pin_name, const char *protocol_name, pins_t &pins){
       std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
       continue;
     }
-    
+
     std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
 
     if(!(pin >= FIRST_PIN && pin <= LAST_PIN)){
@@ -219,7 +221,7 @@ void set_up_spi(spi_config_t &config){
   if(!main_cpol && main_cpha) config.mode = MODE_1;
   if(main_cpol && !main_cpha) config.mode = MODE_2;
   if(main_cpol && main_cpha) config.mode = MODE_3;
-  
+
   while(true){
     std::cout << "Enter SPI MSB(1) or LSB(0)\n";
 
@@ -285,7 +287,7 @@ void set_up_uart(uart_config_t &config){
     config.data_bits = databits;
     break;
   }
-  
+
   while(true){
     std::cout << "Enter UART parity(0 - NONE, 1 - ODD, 2 - EVEN, 3 - MARK, 4 - SPACE):\n";
     int input;
@@ -306,7 +308,7 @@ void set_up_uart(uart_config_t &config){
     config.parity = static_cast<parity_t>(input);
     break;
   }
-  
+
   while(true){
     std::cout << "Enter the number of STOP bits, 1 or 2:\n";
     int input;
@@ -366,11 +368,11 @@ void set_up_uart(uart_config_t &config){
       continue;
     }
 
+    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
     config.polarity = static_cast<uint8_t>(input);
     break;
   }
 }
-
 
 void choose_freq(decoder_config_t &main_config){
   while(true){
@@ -379,7 +381,7 @@ void choose_freq(decoder_config_t &main_config){
     } else if(main_config.protocol == I2C){
       printf("Enter the signal frequency(1 k to 3.4 M), without Hz:\n");
     } else{
-      printf("Enter the baudrate(200 to 12.5 Mbaud):, without baud\n");
+      printf("Enter the baudrate(305 to 12.5 M), without baud:\n");
     }
 
     char buffer[FREQUENCY_INPUT_SIZE];
@@ -397,7 +399,7 @@ void choose_freq(decoder_config_t &main_config){
     buffer[end_of_input_idx] = '\0';
     char *end_ptr;
     double frequency_temp = strtod(buffer, &end_ptr);
-    
+
     if(end_ptr == buffer){
       printf("No number was read.\n");
       continue;
@@ -409,7 +411,7 @@ void choose_freq(decoder_config_t &main_config){
     else if(*end_ptr == 'k' || *end_ptr == 'K'){
       multiplier = (uint32_t)1000;
       end_ptr++;
-    } 
+    }
     else if(*end_ptr == 'M') {
       multiplier = (uint32_t)1000000;
       end_ptr++;
@@ -424,7 +426,7 @@ void choose_freq(decoder_config_t &main_config){
       printf("Wrong input, frequency should be only without multiplier or in kilo or mega Hz, like this: 1k, 5M\n");
       continue;
     }
-    
+
     frequency_temp *= multiplier;
     frequency_temp = lround(frequency_temp);
 
@@ -453,7 +455,7 @@ void choose_freq(decoder_config_t &main_config){
 
 void choose_sample_rate(capture_config_t &capture){
   while(true){
-    printf("Enter the sample rate(1 k to 200 M, must divide 200 M evenly), without Hz:\n");
+    printf("Enter the sample rate(4 k to 200 M, must divide 200 M evenly), without Hz:\n");
     char buffer[FREQUENCY_INPUT_SIZE + 2];
     if(!fgets(buffer, sizeof(buffer), stdin)){
       printf("No number was read.\n");
@@ -468,7 +470,6 @@ void choose_sample_rate(capture_config_t &capture){
     }
     buffer[end_of_input_idx] = '\0';
 
-    // Same input format as choose_freq: a number, optionally followed by k or M
     char *end_ptr;
     double rate_temp = strtod(buffer, &end_ptr);
     if(end_ptr == buffer){
@@ -499,8 +500,8 @@ void choose_sample_rate(capture_config_t &capture){
     }
 
     long rate = lround(rate_temp * multiplier);
-    if(!(rate >= MIN_FREQ && rate <= PICO_SYS_CLOCK) || PICO_SYS_CLOCK % rate != 0){
-      printf("The rate must be between 1 k and 200 M and divide 200 M evenly (e.g. 200M, 100M, 50M, 10M).\n");
+    if(!(rate >= RAW_MIN_RATE && rate <= PICO_SYS_CLOCK) || PICO_SYS_CLOCK % rate != 0){
+      printf("The rate must be between 4 k and 200 M and divide 200 M evenly (e.g. 200M, 100M, 50M, 10M).\n");
       continue;
     }
 
@@ -526,7 +527,7 @@ void choose_num_of_samples(capture_config_t &capture){
     }
 
     buffer[end_of_input_idx] = '\0';
-    
+
     char *end_ptr;
     long samples = strtol(buffer, &end_ptr, 10);
     if(end_ptr == buffer){
@@ -534,7 +535,7 @@ void choose_num_of_samples(capture_config_t &capture){
       continue;
     }
     while(isspace((unsigned char)*end_ptr)) end_ptr++;
-    
+
     if(!(samples > 0 && samples < MAX_SAMPLES + 1)){
       printf("Wrong input, number of samples should be only integer, from 1-200000\n");
       continue;
@@ -565,10 +566,10 @@ void convert_to_vcd(std::vector<uint8_t> &data, const capture_config_t &capture)
   out << "$timescale 1 ns $end\n" << "$scope module logic $end\n";
 
   char channels[8];
-  
+
   for(uint8_t i = 0; i < 8; i++){
     channels[i] = 'a' + i;
-    out << "$var wire 1 " << static_cast<char>('a' + i) << " D" << static_cast<char>('0' + i) << " $end\n";  
+    out << "$var wire 1 " << static_cast<char>('a' + i) << " D" << static_cast<char>('0' + i) << " $end\n";
   }
   out << "$upscope $end\n" << "$enddefinitions $end\n" << "#0\n" << "$dumpvars\n";
 
@@ -582,7 +583,7 @@ void convert_to_vcd(std::vector<uint8_t> &data, const capture_config_t &capture)
     }
   }
   out << "$end\n";
-  
+
   uint8_t sample;
   for(size_t i = 1; i < capture.num_samples; i++){
     uint64_t timestamp = static_cast<long long>(i) * static_cast<long long>(1000000000) / capture.sample_rate;
@@ -624,14 +625,14 @@ void send_config_to_pico(int pico, const capture_config_t &capture){
   }
 
   printf("Sample rate: %u, num of samples: %u\n", capture.sample_rate, capture.num_samples);
-  
+
   char final_buffer[100];
   int len = snprintf(final_buffer, sizeof(final_buffer), "FREQ %u SAMPLES %u\n", capture.sample_rate, capture.num_samples);
   if(len == -1){
     perror("Error in sending commands.\n");
     exit(EXIT_FAILURE);
   }
-  
+
   ssize_t written = write(pico, final_buffer, len);
   if(written == -1){
     perror("Writing error\n");

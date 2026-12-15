@@ -63,7 +63,6 @@ struct spi_config_t {
   uint32_t word_size;
 };
 
-
 struct capture_config_t {
   uint32_t sample_rate;
   uint32_t num_samples;

@@ -1,56 +1,86 @@
-#include "hardware/pio.h"
-#include "read_program.pio.h"
-#include <boards/pico.h>
-#include <boards/pico_w.h>
-#include <ctype.h>
-#include <hardware/regs/dreq.h>
-#include <hardware/structs/clocks.h>
-#include <pico/error.h>
 #include <stdbool.h>
-#include <string.h>
-#include <hardware/address_mapped.h>
-#include <hardware/dma.h>
-#include <hardware/gpio.h>
-#include <hardware/irq.h>
-#include <hardware/regs/intctrl.h>
-#include <hardware/structs/dma.h>
-#include <hardware/structs/io_bank0.h>
-#include <pico/stdio.h>
-#include <pico/time.h>
 #include <stdint.h>
-#include "hardware/vreg.h"
-#include "hardware/clocks.h"
 #include <stdlib.h>
+#include <string.h>
+#include "pico/stdlib.h"
+#include "hardware/clocks.h"
+#include "hardware/dma.h"
+#include "hardware/gpio.h"
+#include "hardware/pio.h"
+#include "hardware/vreg.h"
+#include "read_program.pio.h"
 
 #define FIRST_CHANNEL 0
 #define SAMPLES_PER_WORD 4
 #define MAX_SAMPLES 200000
 #define BUFFER_SIZE (MAX_SAMPLES / SAMPLES_PER_WORD)
 #define F_SYS 200000000
+#define FIRST_PIN 7
+#define NUM_PINS 8
+#define MAX_CLKDIV 65535
+#define CONFIG_LINE_SIZE 100
 
 uint32_t sample_buffer[BUFFER_SIZE];
 uint32_t sample_rate;
 uint32_t num_samples;
 
-void wait_for_config(void){
-  char buffer[100];
-  uint8_t idx = 0;
+static void read_line(char *buffer, uint32_t size){
+  uint32_t idx = 0;
+  bool too_long = false;
   for(;;){
     int c = getchar_timeout_us(100000);
-    if(c == PICO_ERROR_TIMEOUT) continue;
-    buffer[idx++] = c;
-    if(c == '\n') break;
+    if(c == PICO_ERROR_TIMEOUT){
+      continue;
+    }
+
+    if(c == '\n'){
+      if(too_long){
+        idx = 0;
+        too_long = false;
+        continue;
+      }
+      buffer[idx] = '\0';
+      return;
+    }
+
+    if(idx < size - 1){
+      buffer[idx++] = (char)c;
+    } else{
+      too_long = true;
+    }
   }
-  buffer[idx] = '\0';
+}
 
-  idx = 0;
-  while(!isdigit(buffer[idx])) idx++;
+void wait_for_config(void){
+  char buffer[CONFIG_LINE_SIZE];
+  for(;;){
+    read_line(buffer, sizeof(buffer));
 
-  char *end_ptr;
-  sample_rate = strtol(&buffer[idx], &end_ptr, 10);
-  end_ptr++;
+    if(strncmp(buffer, "FREQ ", 5) != 0){
+      continue;
+    }
+    char *end_ptr;
+    unsigned long rate = strtoul(buffer + 5, &end_ptr, 10);
+    if(end_ptr == buffer + 5 || strncmp(end_ptr, " SAMPLES ", 9) != 0){
+      continue;
+    }
+    char *samples_start = end_ptr + 9;
+    unsigned long samples = strtoul(samples_start, &end_ptr, 10);
+    if(end_ptr == samples_start){
+      continue;
+    }
 
-  num_samples = strtol(end_ptr + strlen("SAMPLES "), &end_ptr, 10);
+    if(rate == 0 || rate > F_SYS || F_SYS / rate > MAX_CLKDIV){
+      continue;
+    }
+    if(samples == 0 || samples > MAX_SAMPLES){
+      continue;
+    }
+
+    sample_rate = rate;
+    num_samples = samples;
+    return;
+  }
 }
 
 void send_data(void){
@@ -72,14 +102,14 @@ int main(void){
   uint sm;
   uint offset;
 
-  bool success = pio_claim_free_sm_and_add_program_for_gpio_range(&read_program, &pio, &sm, &offset, 7, 8, true);
+  bool success = pio_claim_free_sm_and_add_program_for_gpio_range(&read_program, &pio, &sm, &offset, FIRST_PIN, NUM_PINS, true);
   hard_assert(success);
 
-  for(uint8_t i = 7; i < 16; i++){
+  for(uint8_t i = FIRST_PIN; i < FIRST_PIN + NUM_PINS; i++){
     gpio_disable_pulls(i);
   }
 
-  read_program_init(pio, sm, offset, 7);
+  read_program_init(pio, sm, offset, FIRST_PIN);
 
   dma_channel_claim(FIRST_CHANNEL);
 
@@ -112,7 +142,7 @@ int main(void){
     dma_channel_wait_for_finish_blocking(FIRST_CHANNEL);
 
     send_data();
-    
+
     pio_sm_set_enabled(pio, sm, false);
   }
 }

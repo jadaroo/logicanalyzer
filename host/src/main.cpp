@@ -25,23 +25,35 @@ int main(int argc, char *argv[]){
 
     std::vector<uint8_t> data(capture.num_samples);
 
+    uint32_t capture_seconds = capture.num_samples / capture.sample_rate + 1;
+    uint32_t max_empty_reads = capture_seconds + 5;
+    uint32_t empty_reads = 0;
+
     uint32_t received = 0;
     while(received < capture.num_samples){
       ssize_t r = read(pico, data.data() + received, capture.num_samples - received);
       if(r == -1){
-        perror("Reading error\n");
+        perror("Reading error");
         exit(EXIT_FAILURE);
       } else if(r == 0){
+        empty_reads++;
+        if(empty_reads >= max_empty_reads){
+          fprintf(stderr, "No answer from the Pico after %u seconds, got %u of %u samples.\n"
+                          "Check that the analyzer firmware is flashed and the port is right.\n",
+                  max_empty_reads, received, capture.num_samples);
+          exit(EXIT_FAILURE);
+        }
         continue;
       }
 
+      empty_reads = 0;
       received += r;
     }
 
     convert_to_vcd(data, capture);
-    
+
     std::vector<std::vector<uint8_t>> channels(8);
-    
+
     for(uint32_t i = 0; i < NUM_OF_CHANNELS; i++){
       for(uint32_t j = 0; j < capture.num_samples; j++){
         if(data[j] & (1u << i)){
@@ -51,7 +63,7 @@ int main(int argc, char *argv[]){
         }
       }
     }
-    
+
     for(const decoder_config_t &decoder : decoders){
       if(decoder.protocol == SPI){
         const spi_pins_t &pins = decoder.spi_pins;
