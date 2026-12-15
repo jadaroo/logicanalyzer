@@ -68,7 +68,7 @@ int main(int argc, char *argv[]){
         std::cout << "I2C DATA:\n";
         print_events(i2c_events, capture.sample_rate);
       } else if(decoder.protocol == UART){
-        std::vector<event_t> uart_events = uart_decode(channels[decoder.uart_pins.rx], decoder.uart_config, capture);
+        std::vector<event_t> uart_events = uart_decode(channels[decoder.uart_pins.rx], decoder.uart_config, decoder.frequency, capture);
         std::cout << "UART DATA:\n";
         print_events(uart_events, capture.sample_rate);
       }
